@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบแจ้งค่าใช้จ่ายหอพัก</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src='https://unpkg.com/tesseract.js@v2.1.0/dist/tesseract.min.js'></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap');
+        body { font-family: 'Sarabun', sans-serif; background-color: #f0f2f5; }
+        .bill-border { border: 2px solid #334155; }
+        @media print { .no-print { display: none; } #invoiceOverlay { background: white; position: absolute; top:0; left:0; width:100%; } }
+    </style>
+</head>
+<body class="pb-20">
+
+    <header class="bg-slate-800 text-white p-5 shadow-lg sticky top-0 z-50">
+        <div class="max-w-xl mx-auto flex justify-between items-center">
+            <div>
+                <h1 class="text-xl font-bold italic tracking-tighter">ระบบจัดการค่าไฟ-ค่าน้ำ หอพัก</h1>
+                <p class="text-[10px] text-slate-400">เรียงตามห้อง | AI ช่วยอ่าน | บิลสไตล์การไฟฟ้า</p>
+            </div>
+            <div class="text-right">
+                <p id="todayDate" class="text-sm font-bold"></p>
+            </div>
+        </div>
+    </header>
+
+    <main class="p-4 max-w-xl mx-auto space-y-4" id="roomContainer">
+        </main>
+
+    <div id="scannerModal" class="hidden fixed inset-0 z-[100] bg-black flex flex-col items-center justify-center p-4">
+        <video id="video" class="w-full max-w-sm rounded-3xl border-2 border-white/20 shadow-2xl"></video>
+        <div id="aiStatus" class="my-6 text-yellow-400 text-sm animate-pulse">กำลังเตรียม AI สแกนตัวเลข...</div>
+        <div class="flex gap-4">
+            <button onclick="captureAndProcess()" class="bg-white text-slate-900 px-10 py-4 rounded-full font-bold shadow-xl active:scale-95 transition">ถ่ายรูป</button>
+            <button onclick="closeScanner()" class="bg-red-500 text-white px-10 py-4 rounded-full font-bold shadow-xl active:scale-95 transition">ปิด</button>
+        </div>
+    </div>
+
+    <div id="invoiceOverlay" class="hidden fixed inset-0 z-[60] bg-slate-900/90 flex items-center justify-center p-4 overflow-y-auto">
+        <div id="printableInvoice" class="bg-white w-full max-w-md p-6 shadow-2xl rounded-sm bill-border relative">
+            
+            <div class="flex justify-between items-start border-b-2 border-slate-800 pb-4 mb-4">
+                <div>
+                    <h2 class="text-lg font-black leading-none">ใบแจ้งค่าไฟฟ้าและน้ำประปา</h2>
+                    <p class="text-[10px] text-slate-500 uppercase tracking-tighter">Utility Notification Bill</p>
+                </div>
+                <div class="text-right">
+                    <p class="text-xs font-bold bg-slate-800 text-white px-2 py-1">ห้อง <span id="invRoom"></span></p>
+                </div>
+            </div>
+
+            <div class="text-xs space-y-2 mb-4">
+                <div class="grid grid-cols-2">
+                    <p><strong>วันที่จดหน่วย:</strong> <span id="invDate"></span></p>
+                    <p class="text-right"><strong>สถานะ:</strong> ปกติ</p>
+                </div>
+            </div>
+
+            <table class="w-full text-xs border-collapse border border-slate-300 mb-4 text-center">
+                <thead>
+                    <tr class="bg-slate-100 border-b border-slate-300">
+                        <th class="p-2 border-r border-slate-300">ประเภท</th>
+                        <th class="p-2 border-r border-slate-300 text-slate-500 font-normal text-[10px]">เลขครั้งก่อน</th>
+                        <th class="p-2 border-r border-slate-300 text-slate-500 font-normal text-[10px]">เลขครั้งหลัง</th>
+                        <th class="p-2 border-r border-slate-300 font-bold">หน่วยที่ใช้</th>
+                        <th class="p-2 font-bold">จำนวนเงิน</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr class="border-b border-slate-200">
+                        <td class="p-2 border-r border-slate-300 text-left font-bold italic">ไฟฟ้า (7.-)</td>
+                        <td class="p-2 border-r border-slate-300" id="invElecLast"></td>
+                        <td class="p-2 border-r border-slate-300" id="invElecNow"></td>
+                        <td class="p-2 border-r border-slate-300 bg-yellow-50 font-bold" id="invElecUnit"></td>
+                        <td class="p-2 font-bold" id="invElecPrice"></td>
+                    </tr>
+                    <tr class="border-b border-slate-200">
+                        <td class="p-2 border-r border-slate-300 text-left font-bold italic text-blue-600">น้ำ (18.-)</td>
+                        <td class="p-2 border-r border-slate-300" id="invWaterLast"></td>
+                        <td class="p-2 border-r border-slate-300" id="invWaterNow"></td>
+                        <td class="p-2 border-r border-slate-300 bg-blue-50 font-bold" id="invWaterUnit"></td>
+                        <td class="p-2 font-bold" id="invWaterPrice"></td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <div class="bg-slate-800 text-white p-3 flex justify-between items-center mb-6">
+                <span class="text-sm font-bold uppercase tracking-widest">รวมยอดเงินสุทธิ</span>
+                <span class="text-xl font-black" id="invTotal"></span>
+            </div>
+
+            <div class="flex justify-between items-center text-[9px] text-slate-400">
+                <div class="space-y-1">
+                    <p>* กรุณาชำระเงินภายในวันที่กำหนด</p>
+                    <p>* ขอบคุณที่ใช้บริการหอพักของเรา</p>
+                </div>
+                <div class="text-center border p-1 rounded">
+                    <i class="fas fa-qrcode text-3xl text-slate-800"></i>
+                    <p class="mt-1 font-bold text-slate-800">SCAN TO PAY</p>
+                </div>
+            </div>
+
+            <button onclick="closeInvoice()" class="no-print absolute -top-4 -right-4 bg-red-500 text-white w-10 h-10 rounded-full shadow-xl flex items-center justify-center border-2 border-white">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        
+        <div class="no-print fixed bottom-6 flex gap-3">
+            <button onclick="window.print()" class="bg-green-600 text-white px-8 py-3 rounded-full font-bold shadow-2xl flex items-center">
+                <i class="fas fa-camera-retro mr-2"></i> แคปใบแจ้งหนี้
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ข้อมูลตัวอย่างห้อง (จะถูกเรียงลำดับห้องอัตโนมัติ)
+        const rooms = [
+            { no: "101", lastE: 1240, lastW: 215 },
+            { no: "102", lastE: 3500, lastW: 410 },
+            { no: "201", lastE: 890, lastW: 55 },
+            { no: "202", lastE: 1450, lastW: 102 }
+        ];
+
+        const E_RATE = 7;
+        const W_RATE = 18;
+        let activeId = null;
+
+        function init() {
+            rooms.sort((a,b) => a.no.localeCompare(b.no, undefined, {numeric: true}));
+            document.getElementById('todayDate').innerText = new Date().toLocaleDateString('th-TH', {day:'2-digit', month:'short', year:'numeric'});
+            render();
+        }
+
+        function render() {
+            const container = document.getElementById('roomContainer');
+            container.innerHTML = rooms.map((r, i) => `
+                <div class="bg-white p-5 rounded-2xl shadow-md border-l-8 border-slate-800 transition-all active:scale-95">
+                    <div class="flex justify-between items-center mb-4">
+                        <span class="text-xl font-black text-slate-800 tracking-tighter uppercase leading-none">ห้อง ${r.no}</span>
+                        <button onclick="showInvoice(${i})" class="bg-slate-800 text-white text-[10px] px-4 py-2 rounded-full font-bold uppercase shadow-lg">สร้างใบแจ้งหนี้</button>
+                    </div>
+                    
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="bg-orange-50 p-3 rounded-xl border border-orange-100">
+                            <label class="block text-[10px] font-bold text-orange-600 mb-1 uppercase">ไฟฟ้า (ก่อน: ${r.lastE})</label>
+                            <div class="flex items-center">
+                                <input type="number" id="e-${i}" placeholder="่หลัง" class="w-full bg-transparent outline-none font-black text-lg text-slate-800">
+                                <button onclick="openScanner('e-${i}')" class="text-orange-500 ml-2"><i class="fas fa-video"></i></button>
+                            </div>
+                        </div>
+                        <div class="bg-blue-50 p-3 rounded-xl border border-blue-100">
+                            <label class="block text-[10px] font-bold text-blue-600 mb-1 uppercase">น้ำ (ก่อน: ${r.lastW})</label>
+                            <div class="flex items-center">
+                                <input type="number" id="w-${i}" placeholder="หลัง" class="w-full bg-transparent outline-none font-black text-lg text-slate-800">
+                                <button onclick="openScanner('w-${i}')" class="text-blue-500 ml-2"><i class="fas fa-video"></i></button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function showInvoice(i) {
+            const r = rooms[i];
+            const nE = parseFloat(document.getElementById(`e-${i}`).value) || 0;
+            const nW = parseFloat(document.getElementById(`w-${i}`).value) || 0;
+
+            const uE = Math.max(0, nE - r.lastE);
+            const uW = Math.max(0, nW - r.lastW);
+            const pE = uE * E_RATE;
+            const pW = uW * W_RATE;
+            const total = pE + pW;
+
+            document.getElementById('invRoom').innerText = r.no;
+            document.getElementById('invDate').innerText = document.getElementById('todayDate').innerText;
+            
+            document.getElementById('invElecLast').innerText = r.lastE;
+            document.getElementById('invElecNow').innerText = nE;
+            document.getElementById('invElecUnit').innerText = uE;
+            document.getElementById('invElecPrice').innerText = pE.toLocaleString(undefined, {minimumFractionDigits:2});
+
+            document.getElementById('invWaterLast').innerText = r.lastW;
+            document.getElementById('invWaterNow').innerText = nW;
+            document.getElementById('invWaterUnit').innerText = uW;
+            document.getElementById('invWaterPrice').innerText = pW.toLocaleString(undefined, {minimumFractionDigits:2});
+
+            document.getElementById('invTotal').innerText = total.toLocaleString(undefined, {minimumFractionDigits:2}) + ".-";
+
+            document.getElementById('invoiceOverlay').classList.remove('hidden');
+        }
+
+        function closeInvoice() { document.getElementById('invoiceOverlay').classList.add('hidden'); }
+
+        async function openScanner(id) {
+            activeId = id;
+            document.getElementById('scannerModal').classList.remove('hidden');
+            const v = document.getElementById('video');
+            const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+            v.srcObject = stream; v.play();
+        }
+
+        async function captureAndProcess() {
+            const v = document.getElementById('video');
+            const c = document.createElement('canvas');
+            c.width = v.videoWidth; c.height = v.videoHeight;
+            c.getContext('2d').drawImage(v, 0, 0);
+            document.getElementById('aiStatus').innerText = "AI กำลังตรวจสอบตัวเลข...";
+            const { data: { text } } = await Tesseract.recognize(c.toDataURL(), 'eng');
+            const num = text.replace(/[^0-9]/g, '');
+            if(num) { document.getElementById(activeId).value = num; closeScanner(); } 
+            else { document.getElementById('aiStatus').innerText = "ไม่ชัด ลองอีกครั้ง..."; }
+        }
+
+        function closeScanner() {
+            const s = document.getElementById('video').srcObject;
+            if(s) s.getTracks().forEach(t => t.stop());
+            document.getElementById('scannerModal').classList.add('hidden');
+            document.getElementById('aiStatus').innerText = "กำลังเตรียม AI สแกนตัวเลข...";
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
